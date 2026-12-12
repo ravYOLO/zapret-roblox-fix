@@ -1,0 +1,129 @@
+<div align="center">
+
+# Zapret + Roblox CDN Fix
+
+**Готовая сборка `zapret` со стратегией `ALT` для Discord, YouTube и стабильной загрузки текстур, аватарок, иконок и моделей в Roblox**
+
+![Platform](https://img.shields.io/badge/OS-Windows%2010%20%2F%2011-0078D6?style=flat-square)
+![Strategy](https://img.shields.io/badge/Strategy-ALT-2ea44f?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
+
+</div>
+
+---
+
+## Зачем эта сборка
+
+Даже при включённом `zapret` в Roblox часто остаются пустые белые аватары, пропадают иконки игр и интерфейса, не загружаются текстуры, одежда и 3D-модели. Обычно это происходит сразу по двум причинам:
+
+1. **`tr.rbxcdn.com` не резолвится по DNS** — Geo-DNS Roblox возвращает пустую цепочку (`trns1.rbxcdn.com`) без IP-адреса, из-за чего не грузятся иконки и миниатюры.
+2. **Узлы Akamai зависают по таймауту** — `fts.rbxcdn.com`, `sc0..sc7.rbxcdn.com`, `c0..c7.rbxcdn.com`, `t0..t7.rbxcdn.com`, `setup.rbxcdn.com` и др. по умолчанию идут через Akamai и обрываются или зависают.
+
+В этой сборке:
+- Оставлена **одна проверенная стратегия** — [`general (ALT).bat`](./general%20(ALT).bat), очищенная от лишних пресетов и сторонних прокси.
+- В [`lists/list-general-user.txt`](./lists/list-general-user.txt) уже прописаны домены Roblox (`roblox.com`, `rbxcdn.com`, `rbxinfra.*`, `rblx.*` и др.).
+- Добавлен авто-скрипт [`fix-roblox-cdn.bat`](./fix-roblox-cdn.bat), который автоматически проверяет живые узлы **AWS CloudFront** (`*aws.rbxcdn.com`, `setup-aws.rbxcdn.com`, `clientsettingsaws.rbxcdn.com`) на вашем соединении, отбирает самые быстрые (без 16 КБ-зависаний) и прописывает их в системный файл `hosts`.
+
+> [!NOTE]
+> В сборке оставлены только компоненты `zapret` и скрипты настройки Roblox CDN — без сторонних прокси-программ, локальных логов и персональных данных.
+
+---
+
+## Быстрый старт
+
+### 1. Скачивание и распаковка
+1. Скачайте архив со страницы [**Releases**](https://github.com/ravYOLO/zapret-roblox-fix/releases/latest) или через **Code → Download ZIP**.
+2. Нажмите правой кнопкой мыши по архиву → **Свойства** → поставьте галочку **«Разблокировать»** (если она есть) → **ОК**.
+3. Распакуйте папку в путь **без кириллицы и спецсимволов** (например, `C:\zapret-roblox-fix`).
+
+### 2. Запуск обхода и фикса Roblox
+1. Запустите [`general (ALT).bat`](./general%20(ALT).bat) и подтвердите права администратора (UAC). Окно можно свернуть, оно продолжит работать в фоне.
+2. Если Roblox сейчас открыт — **полностью закройте его**.
+3. Запустите [`fix-roblox-cdn.bat`](./fix-roblox-cdn.bat) и подтвердите права администратора (UAC).
+4. Дождитесь проверки 32 доменов (~10–15 секунд) и сообщения `[DONE]`.
+5. Запустите Roblox.
+
+> [!IMPORTANT]
+> Держите [`general (ALT).bat`](./general%20(ALT).bat) запущенным во время игры (или установите его в автозапуск через `service.bat`). Скрипт [`fix-roblox-cdn.bat`](./fix-roblox-cdn.bat) достаточно запускать **один раз** — повторно его нужно запускать только если со временем CloudFront сменит IP и в игре снова начнут пропадать текстуры.
+
+---
+
+## Автозапуск (служба Windows)
+
+Чтобы не запускать `general (ALT).bat` вручную после каждой перезагрузки ПК:
+
+1. Запустите [`service.bat`](./service.bat) от имени администратора.
+2. Введите `1` (**Install Service**).
+3. Выберите `1` (`general (ALT).bat`).
+4. Чтобы удалить службу позже — откройте [`service.bat`](./service.bat) и выберите `2` (**Remove Services**).
+
+---
+
+## Что находится в папке
+
+| Файл / папка | Назначение |
+| :--- | :--- |
+| [`general (ALT).bat`](./general%20(ALT).bat) | Основная стратегия обхода (`winws.exe`) для Discord, YouTube и Roblox |
+| [`fix-roblox-cdn.bat`](./fix-roblox-cdn.bat) | Автоподбор быстрых CloudFront IP для 32 CDN-доменов Roblox и запись в `hosts` |
+| [`revert-roblox-cdn.bat`](./revert-roblox-cdn.bat) | Полный откат изменений из `hosts` и сброс DNS-кэша |
+| [`service.bat`](./service.bat) | Установка/удаление службы автозапуска, диагностика, фильтры и тесты |
+| [`lists/`](./lists) | Списки доменов (`list-general.txt`, `list-general-user.txt`, `list-exclude*.txt`) и IP |
+| [`utils/fix-roblox-cdn.ps1`](./utils/fix-roblox-cdn.ps1) | PowerShell-скрипт проверки и настройки маршрутов Roblox CDN |
+| [`bin/`](./bin) | Исполняемые файлы `winws.exe`, `WinDivert` и бинарные payload-ы |
+
+---
+
+## Полезные советы и решение проблем
+
+<details>
+<summary><b>1. Включите Secure DNS (DoH) в Windows 11 / браузере</b></summary>
+
+Рекомендуется включить зашифрованный DNS (`1.1.1.1` Cloudflare, `8.8.8.8` Google или `9.9.9.9` Quad9) в параметрах сети Windows 11 или в настройках браузера — это защищает DNS-запросы от подмены провайдером.
+
+</details>
+
+<details>
+<summary><b>2. Ошибка «No healthy CloudFront endpoints resolved» при запуске fix-roblox-cdn.bat</b></summary>
+
+Убедитесь, что перед запуском [`fix-roblox-cdn.bat`](./fix-roblox-cdn.bat) уже запущен [`general (ALT).bat`](./general%20(ALT).bat) — на некоторых провайдерах CloudFront блокируется без активного `winws.exe`.
+
+</details>
+
+<details>
+<summary><b>3. Голосовой чат Discord бесконечно подключается</b></summary>
+
+Запустите [`service.bat`](./service.bat) → выберите `8` (**Update Hosts File**) и добавьте предложенные строки из открывшегося блокнота в файл `C:\Windows\System32\drivers\etc\hosts`. Скрипт [`fix-roblox-cdn.bat`](./fix-roblox-cdn.bat) работает только со своим блоком (`# >>> ROBLOX-CDN-FIX START ... END`) и не затирает другие записи в `hosts`.
+
+</details>
+
+<details>
+<summary><b>4. Антивирус ругается на WinDivert</b></summary>
+
+`WinDivert64.sys` — официальный подписанный драйвер перехвата сетевых пакетов, необходимый для работы `zapret`. Некоторые антивирусы реагируют на него как на потенциально нежелательное ПО (PUA). При необходимости добавьте папку со сборкой в исключения антивируса.
+
+</details>
+
+<details>
+<summary><b>5. Конфликт с Fortnite / Easy Anti-Cheat</b></summary>
+
+Easy Anti-Cheat блокирует драйвер `WinDivert`. Перед запуском `general (ALT).bat` закройте игру с EAC; домены Epic Games и EAC уже добавлены в [`lists/list-exclude-user.txt`](./lists/list-exclude-user.txt).
+
+</details>
+
+<details>
+<summary><b>6. Как откатить все изменения</b></summary>
+
+1. Запустите [`revert-roblox-cdn.bat`](./revert-roblox-cdn.bat) — он удалит блок `# >>> ROBLOX-CDN-FIX` из `hosts` и очистит кэш DNS (резервная копия исходного файла сохраняется рядом как `hosts.bak-roblox`).
+2. Если устанавливали службу автозапуска — откройте [`service.bat`](./service.bat) и выберите `2` (**Remove Services**).
+
+</details>
+
+---
+
+## Благодарности и лицензия
+
+- Оригинальный движок: [**bol-van/zapret**](https://github.com/bol-van/zapret) (MIT License)
+- Сборка и скрипты управления: [**Flowseal/zapret-discord-youtube**](https://github.com/Flowseal/zapret-discord-youtube) (MIT License)
+- Сетевой драйвер: [**basil00/WinDivert**](https://github.com/basil00/WinDivert) (LGPLv3 / GPLv2)
+
+Подробные условия лицензирования приведены в файле [`LICENSE.txt`](./LICENSE.txt).
