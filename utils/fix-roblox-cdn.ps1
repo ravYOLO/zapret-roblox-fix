@@ -75,20 +75,19 @@ foreach ($i in 0..7) {
 
 Write-Host "[INFO] Resolving and benchmarking AWS CloudFront endpoints for $($Targets.Count) Roblox CDN domains..." -ForegroundColor Cyan
 
-$pool = [runspacefactory]::CreateRunspacePool(1, 8)
-$pool.Open()
+function Get-IpPriority {
+    param([string]$Ip)
+    if ($Ip -match '^(52\.85\.|108\.156\.|18\.165\.|13\.33\.|3\.164\.|3\.174\.113\.|3\.160\.)') { return 1 }
+    if ($Ip -match '^(13\.249\.|65\.9\.|3\.174\.2\.)') { return 3 }
+    return 2
+}
 
-$worker = {
+$dnsPool = [runspacefactory]::CreateRunspacePool(1, 8)
+$dnsPool.Open()
+$dnsWorker = {
     param($t)
-
-    function Get-IpPriority {
-        param([string]$Ip)
-        if ($Ip -match '^13\.249\.') { return 2 }
-        return 1
-    }
-
     $ips = @()
-    foreach ($srv in @("", "1.1.1.1", "8.8.8.8", "9.9.9.9")) {
+    foreach ($srv in @("", "1.1.1.1", "8.8.8.8", "9.9.9.9", "77.88.8.8")) {
         try {
             $res = if ($srv) {
                 Resolve-DnsName -Name $t.Alias -Type A -Server $srv -DnsOnly -ErrorAction Stop
@@ -98,8 +97,70 @@ $worker = {
             $ips += ($res | Where-Object { $_.QueryType -eq 'A' } | Select-Object -ExpandProperty IPAddress)
         } catch {}
     }
+    return [PSCustomObject]@{
+        Domain = $t.Domain
+        Ips = @($ips | Sort-Object -Unique)
+    }
+}
 
-    $ips = $ips | Sort-Object -Unique | Sort-Object { Get-IpPriority $_ }, { $_ }
+$dnsJobs = foreach ($t in $Targets) {
+    $ps = [powershell]::Create().AddScript($dnsWorker)
+    [void]$ps.AddArgument($t)
+    $ps.RunspacePool = $dnsPool
+    [PSCustomObject]@{ Domain = $t.Domain; Ps = $ps; Handle = $ps.BeginInvoke() }
+}
+
+$domainIpsMap = @{}
+$allResolvedIps = New-Object System.Collections.Generic.HashSet[string]
+foreach ($j in $dnsJobs) {
+    $res = $j.Ps.EndInvoke($j.Handle)
+    $j.Ps.Dispose()
+    $list = @()
+    if ($res -and $res.Ips) {
+        $list = @($res.Ips)
+        foreach ($ip in $list) { [void]$allResolvedIps.Add($ip) }
+    }
+    $domainIpsMap[$j.Domain] = $list
+}
+$dnsPool.Close()
+$dnsPool.Dispose()
+
+$sharedTier1 = @($allResolvedIps | Where-Object { (Get-IpPriority $_) -eq 1 } | Sort-Object)
+$sharedTier2 = @($allResolvedIps | Where-Object { (Get-IpPriority $_) -eq 2 } | Sort-Object)
+
+$pool = [runspacefactory]::CreateRunspacePool(1, 8)
+$pool.Open()
+
+$worker = {
+    param($t, $ownIps, $poolTier1, $poolTier2, $idx)
+
+    function Get-IpPriority {
+        param([string]$Ip)
+        if ($Ip -match '^(52\.85\.|108\.156\.|18\.165\.|13\.33\.|3\.164\.|3\.174\.113\.|3\.160\.)') { return 1 }
+        if ($Ip -match '^(13\.249\.|65\.9\.|3\.174\.2\.)') { return 3 }
+        return 2
+    }
+
+    $candidatesList = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object System.Collections.Generic.HashSet[string]
+
+    foreach ($ip in @($ownIps | Sort-Object { Get-IpPriority $_ }, { $_ })) {
+        if ($ip -and $seen.Add($ip)) { [void]$candidatesList.Add($ip) }
+    }
+
+    # Supplement with shared healthy CloudFront Anycast IPs (rotated per domain so load spreads across PoPs).
+    foreach ($shared in @($poolTier1, $poolTier2)) {
+        $sharedArr = @($shared | Where-Object { $_ })
+        if ($sharedArr.Count -gt 0) {
+            $take = [Math]::Min(6, $sharedArr.Count)
+            for ($k = 0; $k -lt $take; $k++) {
+                $pick = $sharedArr[($idx + $k * 3) % $sharedArr.Count]
+                if ($pick -and $seen.Add($pick)) { [void]$candidatesList.Add($pick) }
+            }
+        }
+    }
+
+    $ips = @($candidatesList | Sort-Object { Get-IpPriority $_ })
     if (-not $ips -or $ips.Count -eq 0) {
         return [PSCustomObject]@{ Domain = $t.Domain; Alias = $t.Alias; Ip = $null; Ms = -1; Ok = $false; Note = "DNS empty" }
     }
@@ -107,39 +168,49 @@ $worker = {
     $bestIp = $null
     $bestPrio = 99
     $bestMs = [double]::MaxValue
+    $bestMaxMs = [double]::MaxValue
     $url = "https://$($t.Domain)$($t.Path)"
 
-    # Probe candidate IPs and pick the fastest healthy one, preferring low-jitter prefixes.
-    $candidates = $ips | Select-Object -First 6
+    # Probe candidates across tiers (preferring low-jitter Tier 1 CloudFront prefixes) and pick fastest consistently healthy node.
+    $candidates = $ips | Select-Object -First 8
     foreach ($ip in $candidates) {
         $prio = Get-IpPriority $ip
+        if ($prio -ge 2 -and $bestPrio -eq 1) {
+            break
+        }
+        if ($prio -ge 3 -and $bestPrio -le 2) {
+            continue
+        }
+
         $okRuns = 0
         $sumMs = 0.0
-        $runs = if ($t.MinBytes -ge 30000) { 3 } else { 1 }
+        $maxMs = 0.0
+        $runs = 3
 
         for ($r = 1; $r -le $runs; $r++) {
-            $out = & curl.exe -4 -sS -o NUL -m 4 --resolve "$($t.Domain):443:$ip" -w "%{http_code} %{size_download} %{time_total}" $url 2>&1
+            $out = & curl.exe -4 -sS -o NUL -m 3 --resolve "$($t.Domain):443:$ip" -w "%{http_code} %{size_download} %{time_total}" $url 2>&1
             if ($LASTEXITCODE -eq 0 -and ($out -match '^(\d{3})\s+(\d+)\s+([\d.,]+)$')) {
                 $code = [int]$matches[1]
                 $bytes = [int64]$matches[2]
                 $sec = [double]($matches[3] -replace ',', '.')
+                $ms = $sec * 1000.0
                 $codeOk = if ($t.Expect200) { $code -eq 200 } else { $code -ge 200 -and $code -lt 500 }
                 if ($codeOk -and $bytes -ge $t.MinBytes) {
                     $okRuns++
-                    $sumMs += ($sec * 1000.0)
+                    $sumMs += $ms
+                    if ($ms -gt $maxMs) { $maxMs = $ms }
                 }
             }
         }
 
         if ($okRuns -eq $runs) {
             $avgMs = [math]::Round($sumMs / $runs, 0)
-            if ($prio -lt $bestPrio -or ($prio -eq $bestPrio -and $avgMs -lt $bestMs)) {
+            $maxRounded = [math]::Round($maxMs, 0)
+            if ($prio -lt $bestPrio -or ($prio -eq $bestPrio -and ($avgMs -lt $bestMs -or ($avgMs -eq $bestMs -and $maxRounded -lt $bestMaxMs)))) {
                 $bestPrio = $prio
                 $bestMs = $avgMs
+                $bestMaxMs = $maxRounded
                 $bestIp = $ip
-            }
-            if ($avgMs -le 200 -and $prio -eq 1) {
-                break
             }
         }
     }
@@ -150,9 +221,14 @@ $worker = {
     return [PSCustomObject]@{ Domain = $t.Domain; Alias = $t.Alias; Ip = $null; Ms = -1; Ok = $false; Note = "Probe failed" }
 }
 
-$jobs = foreach ($t in $Targets) {
+$jobs = for ($i = 0; $i -lt $Targets.Count; $i++) {
+    $t = $Targets[$i]
     $ps = [powershell]::Create().AddScript($worker)
     [void]$ps.AddArgument($t)
+    [void]$ps.AddArgument($domainIpsMap[$t.Domain])
+    [void]$ps.AddArgument($sharedTier1)
+    [void]$ps.AddArgument($sharedTier2)
+    [void]$ps.AddArgument($i)
     $ps.RunspacePool = $pool
     [PSCustomObject]@{ Ps = $ps; Handle = $ps.BeginInvoke() }
 }

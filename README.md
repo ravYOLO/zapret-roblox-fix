@@ -4,7 +4,7 @@
 
 **Готовая сборка `zapret` со стратегией `ALT` для Discord, YouTube и стабильной загрузки текстур, аватарок, иконок и моделей в Roblox**
 
-[![Download](https://img.shields.io/badge/Скачать-v1.0.0-brightgreen?style=for-the-badge&logo=github)](https://github.com/ravYOLO/zapret-roblox-fix/releases/latest)
+[![Download](https://img.shields.io/badge/Скачать-v1.1.0-brightgreen?style=for-the-badge&logo=github)](https://github.com/ravYOLO/zapret-roblox-fix/releases/latest)
 ![Platform](https://img.shields.io/badge/OS-Windows%2010%20%2F%2011-0078D6?style=for-the-badge&logo=windows)
 ![Strategy](https://img.shields.io/badge/Strategy-ALT-2ea44f?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)
@@ -15,15 +15,15 @@
 
 ## Зачем эта сборка
 
-Даже при включённом `zapret` в Roblox часто остаются пустые белые аватары, пропадают иконки игр и интерфейса, не загружаются текстуры, одежда и 3D-модели. Это происходит сразу по двум причинам:
-
-1. **`tr.rbxcdn.com` не резолвится по DNS** — Geo-DNS Roblox возвращает пустую цепочку (`trns1.rbxcdn.com`) без IP-адреса, из-за чего не грузятся иконки и миниатюры.
-2. **Узлы Akamai зависают по таймауту** — `fts.rbxcdn.com`, `sc0..sc7.rbxcdn.com`, `c0..c7.rbxcdn.com`, `t0..t7.rbxcdn.com`, `setup.rbxcdn.com` и др. по умолчанию идут через Akamai и обрываются или зависают.
+Даже при включённом `zapret` в Roblox часто возникают две основные проблемы:
+1. **Пустые аватары, иконки и 3D-модели не грузятся** — `tr.rbxcdn.com` не резолвится по DNS, а Akamai-узлы (`fts.rbxcdn.com`, `sc0..sc7`, `c0..c7`, `t0..t7`, `setup.rbxcdn.com`) зависают по таймауту.
+2. **Ошибка «Нет подключения к интернету» / Connection Error / Error 277 при входе в режим, телепортах или выходе обратно в меню** — общие правила `zapret` отправляют ложные `QUIC/443` и `stun.bin` пакеты на `apis.roblox.com`/`rbxcdn.com` (вызывая сбросы и 300-секундные зависания запросов), а игровые UDP-порты `49152–65535` конфликтуют с правилом Discord (`50000–50100`) или остаются без обхода на серверах переполнения AWS Frankfurt.
 
 ### Что сделано в сборке
 - Оставлена **одна проверенная стратегия** — [`general (ALT).bat`](./general%20%28ALT%29.bat), без лишних вариантов и сторонних прокси.
-- В [`lists/list-general-user.txt`](./lists/list-general-user.txt) добавлены домены Roblox (`roblox.com`, `rbxcdn.com`, `rbxinfra.*`, `rblx.*` и др.).
-- Добавлен авто-скрипт [`fix-roblox-cdn.bat`](./fix-roblox-cdn.bat): он автоматически проверяет живые узлы **AWS CloudFront** (`*aws.rbxcdn.com`, `setup-aws.rbxcdn.com`, `clientsettingsaws.rbxcdn.com`) именно на вашем соединении, отбирает самые быстрые (без 16 КБ-зависаний) и прописывает их в системный файл `hosts`.
+- **Изолирован TCP-трафик Roblox** в [`lists/list-roblox.txt`](./lists/list-roblox.txt): выделенный профиль `fake,multisplit` (`sni=web.vk.me`, `midsld,host`, `ts`) и полное исключение доменов Roblox из тяжёлых общих правил `QUIC/443`, `stun.bin` и `GameFilter`.
+- **Выделен игровой UDP-профиль (`49152–65535`)** через [`lists/ipset-roblox.txt`](./lists/ipset-roblox.txt) и резервный [`lists/ipset-roblox-aws.txt`](./lists/ipset-roblox-aws.txt) (работает для входов и телепортов даже с выключенным `Game Filter`), а подсети Roblox исключены из правила Discord Voice (`50000–50100`).
+- **Обновлён [`fix-roblox-cdn.bat`](./fix-roblox-cdn.bat)**: проверяет живые узлы **AWS CloudFront** сериями по 3 замера на каждый IP, отсеивает медленные/сбойные префиксы (`3.174.2.*`, `13.249.*`, `65.9.*`) и прописывает самые быстрые узлы в системный файл `hosts`.
 
 > [!NOTE]
 > В репозитории находятся только компоненты `zapret` и скрипты настройки Roblox CDN — без сторонних прокси, локальных логов и персональных данных.
@@ -33,7 +33,7 @@
 ## Быстрый старт
 
 ### Шаг 1. Скачивание и распаковка
-1. Скачайте архив `zapret-roblox-fix-v1.0.0.zip` со страницы [**Releases**](https://github.com/ravYOLO/zapret-roblox-fix/releases/latest) (или нажмите **Code → Download ZIP**).
+1. Скачайте архив `zapret-roblox-fix-v1.1.0.zip` со страницы [**Releases**](https://github.com/ravYOLO/zapret-roblox-fix/releases/latest) (или нажмите **Code → Download ZIP**).
 2. Нажмите правой кнопкой мыши по архиву → **Свойства** → поставьте галочку **«Разблокировать»** (если она есть) → **ОК**.
 3. Распакуйте папку в путь **без кириллицы и пробелов** (например, `C:\zapret-roblox-fix`).
 
@@ -69,7 +69,7 @@
 | [`fix-roblox-cdn.bat`](./fix-roblox-cdn.bat) | Автоподбор быстрых CloudFront IP для 32 CDN-доменов Roblox и запись в `hosts` |
 | [`revert-roblox-cdn.bat`](./revert-roblox-cdn.bat) | Полный откат изменений из `hosts` и сброс DNS-кэша |
 | [`service.bat`](./service.bat) | Установка/удаление службы автозапуска, диагностика, фильтры и тесты |
-| [`lists/`](./lists) | Списки доменов (`list-general.txt`, `list-general-user.txt`, `list-exclude*.txt`) и IP |
+| [`lists/`](./lists) | Списки доменов и IP (`list-roblox.txt`, `ipset-roblox.txt`, `ipset-roblox-aws.txt`, `list-general.txt` и др.) |
 | [`utils/fix-roblox-cdn.ps1`](./utils/fix-roblox-cdn.ps1) | PowerShell-скрипт проверки и маршрутизации Roblox CDN |
 | [`bin/`](./bin) | Исполняемые файлы `winws.exe`, `WinDivert` и бинарные payload-ы |
 
@@ -113,7 +113,14 @@ Easy Anti-Cheat блокирует драйвер `WinDivert`. Перед зап
 </details>
 
 <details>
-<summary><b>6. Как полностью откатить изменения</b></summary>
+<summary><b>6. Конфликт с Radmin VPN / другими VPN при переходе между режимами</b></summary>
+
+Активные виртуальные адаптеры (например, **Radmin VPN** или фоновые VPN-клиенты с высоким приоритетом маршрута) иногда перехватывают DNS/IPv6-запросы или ломают возврат в меню Roblox. На время игры отключайте сторонние VPN или повышайте метрику виртуального адаптера выше основного подключения, а также включайте Secure DNS (DoH).
+
+</details>
+
+<details>
+<summary><b>7. Как полностью откатить изменения</b></summary>
 
 1. Запустите [`revert-roblox-cdn.bat`](./revert-roblox-cdn.bat) — он удалит блок `# >>> ROBLOX-CDN-FIX` из `hosts` и очистит кэш DNS (резервная копия исходного файла хранится как `hosts.bak-roblox`).
 2. Если устанавливали службу автозапуска — откройте [`service.bat`](./service.bat) и выберите `2` (**Remove Services**).
