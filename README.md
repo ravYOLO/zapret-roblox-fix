@@ -4,7 +4,7 @@
 
 **Готовая сборка `zapret` со стратегией `ALT` для Discord, YouTube и стабильной загрузки текстур, аватарок, иконок и моделей в Roblox**
 
-[![Download](https://img.shields.io/badge/Скачать-v1.1.0-brightgreen?style=for-the-badge&logo=github)](https://github.com/ravYOLO/zapret-roblox-fix/releases/latest)
+[![Download](https://img.shields.io/badge/Скачать-v1.1.1-brightgreen?style=for-the-badge&logo=github)](https://github.com/ravYOLO/zapret-roblox-fix/releases/latest)
 ![Platform](https://img.shields.io/badge/OS-Windows%2010%20%2F%2011-0078D6?style=for-the-badge&logo=windows)
 ![Strategy](https://img.shields.io/badge/Strategy-ALT-2ea44f?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)
@@ -33,7 +33,7 @@
 ## Быстрый старт
 
 ### Шаг 1. Скачивание и распаковка
-1. Скачайте архив `zapret-roblox-fix-v1.1.0.zip` со страницы [**Releases**](https://github.com/ravYOLO/zapret-roblox-fix/releases/latest) (или нажмите **Code → Download ZIP**).
+1. Скачайте архив `zapret-roblox-fix-v1.1.1.zip` со страницы [**Releases**](https://github.com/ravYOLO/zapret-roblox-fix/releases/latest) (или нажмите **Code → Download ZIP**).
 2. Нажмите правой кнопкой мыши по архиву → **Свойства** → поставьте галочку **«Разблокировать»** (если она есть) → **ОК**.
 3. Распакуйте папку в путь **без кириллицы и пробелов** (например, `C:\zapret-roblox-fix`).
 
